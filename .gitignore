@@ -1,0 +1,4 @@
+__pycache__/
+*.py[cod]
+systolic_array.vcd
+systolic_array_tb.out
