@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Systolic array explained</title>
+<meta name="claude:search" content="A beginner's explainer of a 4x4 systolic array that multiplies matrices, with a step-through animation of 16 processing elements passing numbers to their neighbours each clock tick. Covers the processing element, input skew, pipelining, tiling of big matrices, speed-up and utilisation, the Python and SystemVerilog files, a team work plan and viva questions. Like a study guide or course notes for a computer architecture project.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#16191c);--ink:light-dark(#0d0f11,#eef1f3);--soft:light-dark(#4a525a,#a9b2ba);
+--panel:light-dark(#d5dbe0,#23282d);--cell:light-dark(#ffffff,#1b1f23);--line:light-dark(#b9c1c8,#3a4148);
+--red:#e8251a;--redsoft:light-dark(#fde3e1,#4a1d1a);--hero:light-dark(#d5dbe0,#0f1214)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;margin:0 0 .5em}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:700}
+h3{font-size:19px;font-weight:600;margin-top:1.2em}
+p{margin:0 0 1em;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--hero)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:clamp(20px,4vw,56px);align-items:start}
+@media(max-width:880px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.lead{font-size:18px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:2px solid var(--ink);margin-top:20px}
+.figs div{padding:10px 10px 0 0}
+.figs b{display:block;font:700 clamp(26px,3.2vw,36px)/1.1 "Inter Tight",sans-serif}
+.figs b.r{color:var(--red)}
+.figs span{font-size:13.5px;color:var(--soft)}
+nav.scroll{display:flex;gap:6px;white-space:nowrap;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:20px;background:var(--panel)}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--red);color:#fff}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+.scroll{overflow-x:auto}
+/* simulator */
+.sim{background:var(--cell);border:1px solid var(--line);border-radius:14px;padding:14px}
+.simtop{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.tick{font:700 22px "Inter Tight",sans-serif}
+.phase{font-size:13.5px;padding:3px 10px;border-radius:20px;background:var(--panel)}
+.stage{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:stretch}
+.queue{display:grid;grid-template-rows:repeat(4,1fr);gap:6px;padding-top:22px}
+.q{display:flex;gap:3px;align-items:center;justify-content:flex-end;font-size:13px;color:var(--soft)}
+.q i{font-style:normal;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:6px;background:var(--panel);color:var(--ink);font-weight:600}
+.q i.e{background:transparent;border:1px dashed var(--line)}
+.colhead{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;font-size:13px;color:var(--soft);text-align:center;height:16px;margin-bottom:6px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.pe{position:relative;aspect-ratio:1/0.82;border-radius:10px;background:var(--panel);border:2px solid transparent;padding:6px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;font-size:13px;transition:background .25s}
+.pe:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.pe.on{background:var(--redsoft);border-color:var(--red)}
+.pe.sel{box-shadow:0 0 0 3px var(--ink)}
+.pe .w{color:var(--soft)}
+.pe .a{font-weight:700;font-size:clamp(14px,2vw,18px)}
+.pe .s{font-weight:600}
+.pe .m{position:absolute;top:5px;right:7px;font-size:13px;color:var(--red);font-weight:700}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input[type=range]{flex:1 1 140px;accent-color:var(--red);min-height:44px}
+.say{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--panel);font-size:15px;min-height:3.2em}
+.outs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}
+@media(max-width:520px){.outs{grid-template-columns:minmax(0,1fr)}}
+.mat{font-size:13px;color:var(--soft)}
+.mat table{border-collapse:collapse;margin-top:4px}
+.mat td{width:34px;height:28px;text-align:center;border:1px solid var(--line);color:var(--ink);font-weight:600;font-size:14px}
+.mat td.new{background:var(--red);color:#fff}
+.mat td.done{background:var(--panel)}
+/* content */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px)}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+.alt{background:var(--panel)}
+.box{background:var(--cell);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.box p:last-child{margin-bottom:0}
+.eq{font:600 17px "Inter Tight",sans-serif;background:var(--cell);border-left:4px solid var(--red);padding:10px 14px;border-radius:6px;margin:0 0 1em;overflow-x:auto}
+.alt .eq{background:var(--bg)}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.92em;overflow-wrap:anywhere}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:10px 0 18px}
+.steps div{background:var(--cell);border-radius:12px;padding:14px}
+.steps b{display:block;font:700 17px "Inter Tight",sans-serif;margin-bottom:4px}
+.bars{display:grid;gap:14px;margin:8px 0 18px}
+.bar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:12px;align-items:center}
+@media(max-width:560px){.bar{grid-template-columns:minmax(0,1fr)}}
+.bar span{font-size:14.5px}
+.track{display:grid;gap:4px}
+.fill{height:26px;border-radius:4px;display:flex;align-items:center;padding:0 8px;font-size:13.5px;font-weight:600;white-space:nowrap}
+.fill.old{background:var(--line);color:var(--ink)}
+.fill.new{background:var(--red);color:#fff}
+.fill.mid{background:var(--ink);color:var(--bg)}
+table.t{border-collapse:collapse;width:100%;font-size:15px}
+table.t th,table.t td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t th{font-family:"Inter Tight",sans-serif}
+.who{display:inline-block;font-size:13px;font-weight:700;padding:2px 9px;border-radius:20px}
+.who.z{background:var(--ink);color:var(--bg)}
+.who.m{background:var(--red);color:#fff}
+.who.b{background:var(--line);color:var(--ink)}
+details{background:var(--cell);border-radius:10px;padding:12px 16px;margin-bottom:8px}
+summary{font-weight:600;cursor:pointer;min-height:28px}
+details p{margin:.6em 0 0}
+dl{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:8px 18px;margin:0}
+dt{font-weight:600}dd{margin:0}
+@media(max-width:560px){dl{grid-template-columns:minmax(0,1fr)}dd{margin-bottom:8px}}
+footer{font-size:14px;color:var(--soft)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band hero">
+  <div class="wrap">
+    <div>
+      <h1>Our systolic array, explained from zero</h1>
+      <p class="lead">We built a small grid of 16 tiny calculators that multiplies matrices by passing numbers to its neighbours on every clock tick, like people passing buckets in a line. On a 64×64 matrix it finishes <b>16× faster</b> than one calculator working alone, the most 16 calculators can ever manage.</p>
+      <p>Press <b>Play</b> on the right to watch it work on our real test matrices. Click any box to see the sum it is doing.</p>
+      <div class="figs">
+        <div><b>16</b><span>calculators (PEs) in a 4×4 grid</span></div>
+        <div><b class="r">10</b><span>ticks for a 4×4 multiply (was 16)</span></div>
+        <div><b>99.9%</b><span>of PEs busy on a 64×64 job</span></div>
+      </div>
+    </div>
+
+    <div class="sim" id="sim">
+      <div class="simtop">
+        <span class="tick" id="tick">Tick 0</span>
+        <span class="phase" id="phase">Filling</span>
+      </div>
+      <div class="stage">
+        <div class="queue" id="queue" aria-label="Inputs waiting to enter each row"></div>
+        <div>
+          <div class="colhead"><span>col 0</span><span>col 1</span><span>col 2</span><span>col 3</span></div>
+          <div class="grid" id="grid"></div>
+        </div>
+      </div>
+      <div class="ctrl">
+        <button id="prev" aria-label="Previous tick">Back</button>
+        <button id="play" class="pri">Play</button>
+        <button id="next" aria-label="Next tick">Next</button>
+        <input type="range" id="slider" min="0" max="10" value="0" aria-label="Tick">
+      </div>
+      <div class="say" id="say"></div>
+      <div class="outs">
+        <div class="mat">Input A (rows go in one per tick)<table id="matA"></table></div>
+        <div class="mat">Answer C = A × W (red = just finished)<table id="matC"></table></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#problem">The problem</a><a href="#pe">One PE</a><a href="#grid">The grid</a><a href="#timing">Timing</a><a href="#tiles">Big matrices</a><a href="#measure">Measuring</a><a href="#built">What we built</a><a href="#results">Results</a><a href="#plan">Plan and work split</a><a href="#viva">Viva questions</a><a href="#words">Glossary</a>
+</nav>
+
+<section class="band" id="problem">
+  <div class="wrap two">
+    <div>
+      <h2>The problem: AI is mostly multiplying tables of numbers</h2>
+      <p>A <b>matrix</b> is just a table of numbers. <b>Matrix multiplication</b> means: take a row from the first table and a column from the second, multiply them pair by pair, and add everything up. That single number goes into the answer table.</p>
+      <p>Example from our test: row 0 of A is <code>1 2 3 4</code>, column 0 of W is <code>1 0 1 2</code>.</p>
+      <div class="eq">1×1 + 2×0 + 3×1 + 4×2 = 12 → C[0][0]</div>
+      <p>Every multiply-then-add step is called a <b>MAC</b> (multiply-accumulate). A 4×4 times 4×4 needs 16 answers × 4 MACs = <b>64 MACs</b>.</p>
+    </div>
+    <div>
+      <h3>Why anyone cares</h3>
+      <p>One layer of a neural network is exactly this. Our bigger example, <code>10×784 times 784×1</code>, is shaped like 10 handwritten-digit images (each 28×28 = 784 pixels) going through one neuron. Real AI models do billions of MACs per answer.</p>
+      <h3>The slow way (our "baseline")</h3>
+      <p>One calculator, one MAC per clock tick. 64 MACs take 64 ticks. This is the yardstick we compare against.</p>
+      <h3>The idea</h3>
+      <p>Use 16 calculators at once. The trick is getting the right numbers to the right calculator at the right moment without a traffic jam. A systolic array solves this by having each calculator only talk to its neighbours. The name comes from the heart (<i>systole</i>): data is pumped through the grid on every beat of the clock.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="pe">
+  <div class="wrap two">
+    <div>
+      <h2>One PE: a box that remembers one number</h2>
+      <p>A <b>processing element (PE)</b> is the tiny calculator. Each one permanently holds one <b>weight</b> (one number from W). Every tick it does exactly one thing:</p>
+      <div class="eq">new total = total from above + (number from the left × my weight)</div>
+      <p>Then it passes the <b>number to the right</b> and the <b>total downwards</b>. That's it. All the cleverness is in how the boxes are connected.</p>
+      <p>Because the weight stays put and only the inputs move, this design is called <b>weight-stationary</b>. That's smart because one weight is reused for every row of A that streams past it.</p>
+    </div>
+    <div>
+      <div class="box">
+        <h3 style="margin-top:0">Worked example</h3>
+        <p>Weight = 3. The number 5 arrives from the left; the total 10 arrives from above.</p>
+        <p><b>10 + 5 × 3 = 25.</b> The PE sends 5 to the right and 25 downwards.</p>
+        <p>This is exactly what <code>python3 pe.py</code> prints.</p>
+      </div>
+      <div class="box">
+        <h3 style="margin-top:0">"Register" means a tiny memory that updates on the tick</h3>
+        <p>The PE doesn't send results instantly. It stores them and they become visible to the neighbours on the <b>next</b> tick. That's what keeps all 16 boxes in step, like soldiers marching to one drum.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="grid">
+  <div class="wrap two">
+    <div>
+      <h2>The grid: totals fall down, numbers slide right</h2>
+      <p>Put 16 PEs in a 4×4 grid. The box in row r, column c holds weight W[r][c].</p>
+      <p>Follow one column downward. The top box multiplies A[m][0] by W[0][c], the next adds A[m][1]×W[1][c], and so on. When the total falls out of the bottom box, it has added all four products: that's one finished answer C[m][c].</p>
+      <p>Each row of PEs needs a different element of the A row: row 0 needs A[m][0], row 1 needs A[m][1], and so on. Those numbers enter at the left edge and slide right, so every column gets to use them.</p>
+    </div>
+    <div>
+      <h3>The stagger (called "skew") is the key trick</h3>
+      <p>A total takes one tick to fall from one PE row to the next, so the number it must meet has to arrive one tick later. That's why row r's input is <b>delayed by r ticks</b>. In the animation, look at the left queues: each row starts one step later than the one above.</p>
+      <p>The result is a diagonal wave of busy boxes moving across the grid. Different boxes work on different rows of A <b>at the same time</b>. That overlap is what "pipelined" means, and it's the big change we made.</p>
+      <p>At the bottom, column 0 finishes first and column 3 finishes last, so the hardware delays the early columns (called <b>deskew</b>) so a full answer row comes out together, with a signal called <code>out_valid</code> saying "this row is ready".</p>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="timing">
+  <div class="wrap">
+    <h2>Timing: fill, stream, drain</h2>
+    <p>Think of a laundry room. The first load has to go through the washer and the dryer, but once it's running a new load can start every hour. The pipeline is the same:</p>
+    <div class="steps">
+      <div><b>Fill: 3 ticks</b>The wave is still spreading into the grid. Some boxes are idle.</div>
+      <div><b>Stream: M ticks</b>One new row of A goes in every tick. With enough rows, all 16 boxes are busy.</div>
+      <div><b>Drain: 3 ticks</b>The last row finishes its way out. Boxes go idle again.</div>
+    </div>
+    <div class="eq">ticks for M rows = M + 6 &nbsp;&nbsp;(4 rows → 10 ticks, 12 rows → 18 ticks)</div>
+    <p>Two words examiners love: <b>latency</b> is how long ONE row takes to get through (7 ticks). <b>Throughput</b> is how often a new answer comes out once things are running (one row every tick). Pipelining doesn't make a single row faster, it lets many rows overlap.</p>
+    <p>The old version you had before ran one PE row at a time and cleared everything between rows, so it took 16 ticks for 4 rows and could never beat the slow way.</p>
+  </div>
+</section>
+
+<section class="band" id="tiles">
+  <div class="wrap two">
+    <div>
+      <h2>Big matrices: cut them into 4×4 tiles</h2>
+      <p>Our grid only holds a 4×4 block of weights. For a big W (like 784×1) the <b>control unit</b> chops W into 4×4 <b>tiles</b>:</p>
+      <div class="steps" style="grid-template-columns:minmax(0,1fr)">
+        <div><b>1. Load a tile</b>Put 16 weights into the PEs (1 tick).</div>
+        <div><b>2. Stream every row of A</b>Push all M rows through (M + 6 ticks).</div>
+        <div><b>3. Add up</b>Results from tiles along the long side are added together to make the final answer.</div>
+      </div>
+    </div>
+    <div>
+      <h3>Padding with zeros</h3>
+      <p>If a tile hangs off the edge (784×1 only has 1 column, not 4), the missing spots are filled with zeros. Zero times anything is zero, so the answer isn't changed. It just wastes those PEs.</p>
+      <h3>Count for our example</h3>
+      <div class="eq">784 ÷ 4 = 196 tiles; each takes 1 + 10 + 6 = 17 ticks; 196 × 17 = 3332 ticks</div>
+      <h3>Double buffering: the next weights wait in a second slot</h3>
+      <p>Every PE has two weight registers: the <b>active</b> one in use and a <b>shadow</b> one for the next tile. The next tile's weights are loaded into the shadow while the current tile is still running. The first row of every tile carries a <b>swap flag</b> that travels with the data, so each PE switches to its new weight exactly when that tile's first row arrives. Tiles now follow each other with no gap:</p>
+      <div class="eq">1 + 195 × 10 + 10 + 6 = 1967 ticks (was 3332)</div>
+      <p>The new weights can go into the shadow only after the last PE (bottom-right) has switched, 6 ticks into a tile. So a tile must last at least 7 ticks; shorter tiles get a few empty ticks. For now the control unit exists only in Python. Building it in hardware is task B.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="measure">
+  <div class="wrap two">
+    <div>
+      <h2>Measuring: speed-up and utilisation</h2>
+      <div class="eq">speed-up = slow-way ticks ÷ array ticks</div>
+      <p>The slow way does one MAC per tick, so its ticks = M × K × N. For 10×784×1 that's 7840. Ours takes 3332, so <b>7840 ÷ 3332 = 2.35×</b>.</p>
+      <div class="eq">utilisation = useful MACs ÷ (ticks × 16)</div>
+      <p>This is "what share of the time were the 16 boxes doing real work". The best possible speed-up is 16× (16 boxes, all busy every tick).</p>
+    </div>
+    <div>
+      <h3>Why only 14.7% on the 784 example?</h3>
+      <p>Two simple reasons, and you can explain them in the viva:</p>
+      <div class="box"><p><b>Only 1 of 4 columns has real weights</b> (W has 1 column; the other 3 are zero padding). That caps us at 25%.</p></div>
+      <div class="box"><p><b>Each tile spends 7 of its 17 ticks loading, filling or draining.</b> So 25% × 10/17 = <b>14.7%</b>.</p></div>
+      <p>Double buffering removes the 7 wasted ticks per tile, so the 784 job reaches almost the 25% cap: <b>24.9%</b>, speed-up <b>3.99×</b>. On a square 64×64 job all columns are useful: single-buffered it reaches 90.1% (14.4×), double-buffered <b>99.96%</b> and <b>16.0×</b>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="built">
+  <div class="wrap">
+    <h2>What we built: the same machine, written twice</h2>
+    <p>The <b>Python</b> version is a simulation, like a blueprint you can test quickly. The <b>SystemVerilog</b> version describes real hardware: the same wiring a chip or FPGA would have. Both must give the same answers and the same tick counts, and they do.</p>
+    <div class="scroll">
+    <table class="t stack">
+      <thead><tr><th>File</th><th>What it is, in plain words</th></tr></thead>
+      <tbody id="files"></tbody>
+    </table>
+    </div>
+    <h3>How we know it's right</h3>
+    <p><b>NumPy</b> is a trusted Python maths library. Every Python answer is compared with NumPy's. The SystemVerilog <b>testbench</b> is like an examiner: it feeds in matrices, collects the answers and marks them PASS or FAIL. It also checks the tick count is exactly M + 6, which only works if the pipeline really overlaps. To prove the examiner isn't asleep, we broke the PE on purpose (added +1 to every sum) and it correctly reported FAIL.</p>
+    <h3>The tools</h3>
+    <p><b>Icarus Verilog</b> (<code>iverilog</code>, <code>vvp</code>) runs the hardware design on your laptop as a simulation. It records every wire's value over time into <code>systolic_array.vcd</code>. <b>Surfer</b> or <b>GTKWave</b> draws that recording as a <b>waveform</b>, a timeline of signals. Running <code>./run_all.sh</code> runs everything and prints a summary.</p>
+  </div>
+</section>
+
+<section class="band alt" id="results">
+  <div class="wrap">
+    <h2>Results: from slower than one calculator to the 16× maximum</h2>
+    <div class="bars" id="bars"></div>
+    <p style="font-size:14px;color:var(--soft)">Speed-up compared with one calculator doing one MAC per tick. Grey = old version, dark = pipelined, red = pipelined with double-buffered weights. All numbers from <code>./run_all.sh</code>.</p>
+    <h3>What is still not done or not true yet</h3>
+    <p>The tiling controller is only in Python. Tiles shorter than 7 rows need empty ticks. Running on a real chip is out of scope; circuit size will come from Yosys synthesis (task C). Numbers are 32-bit and wrap round if they overflow. The waveform screenshot, report and viva prep are not done.</p>
+  </div>
+</section>
+
+<section class="band" id="plan">
+  <div class="wrap">
+    <h2>Plan and work split</h2>
+    <p>Four improvements are next. Zainab takes the two design changes; Maryam takes the hardware measurement and the figures. Maryam's tasks can start today because they work on the current design and are simply re-run later.</p>
+    <div class="scroll">
+    <table class="t stack">
+      <thead><tr><th>Task</th><th>Who</th><th>What it means</th><th>Done when</th></tr></thead>
+      <tbody id="tasks"></tbody>
+    </table>
+    </div>
+    <h3>Report outline and who writes what</h3>
+    <div class="scroll">
+    <table class="t stack">
+      <thead><tr><th>Chapter</th><th>Who</th><th>Contents</th></tr></thead>
+      <tbody id="report"></tbody>
+    </table>
+    </div>
+    <h3>Suggested order</h3>
+    <div class="steps" id="order"></div>
+  </div>
+</section>
+
+<section class="band alt" id="viva">
+  <div class="wrap">
+    <h2>Viva questions, with short answers</h2>
+    <p>Practise saying these out loud without reading. If you can explain the animation at the top, you can answer most of them.</p>
+    <div id="qa"></div>
+  </div>
+</section>
+
+<section class="band" id="words">
+  <div class="wrap">
+    <h2>Glossary</h2>
+    <dl id="gloss"></dl>
+  </div>
+</section>
+
+<footer class="band alt"><div class="wrap">CS-339 systolic array project explainer. Numbers come from <code>./run_all.sh</code> run on 15 Dec 2026. Double-buffered results added the same day.</div></footer>
+
+<script>
+{
+const A=[[1,2,3,4],[2,0,1,3],[1,1,2,0],[3,2,1,1]];
+const W=[[1,2,0,1],[0,1,2,1],[1,0,1,2],[2,1,0,1]];
+const M=4,N=4,T=M+2*N-2; // 10 ticks: 0..9
+const el=id=>document.getElementById(id);
+let t=0,sel=[1,1],timer=null;
+
+function psum(m,r,c){let s=0;for(let i=0;i<=r;i++)s+=A[m][i]*W[i][c];return s}
+function doneAt(m,c){return m+(N-1)+c} // bottom PE finishes C[m][c] at this tick
+
+function phase(t){
+  if(t<0)return'Before start';
+  if(t<N-1)return'Filling';
+  if(t<M)return'All rows streaming';
+  return t<T?'Draining':'Finished';
+}
+
+function drawQueue(){
+  let h='';
+  for(let r=0;r<N;r++){
+    // values still waiting to enter row r: A[m][r] enters at tick m+r
+    let items=[];
+    for(let m=M-1;m>=0;m--){
+      const enter=m+r;
+      if(enter>t) items.push(`<i>${A[m][r]}</i>`);
+    }
+    const gap=Math.max(0,r-t);
+    for(let k=0;k<gap&&k<3;k++)items.push('<i class="e" title="delay"></i>');
+    h+=`<div class="q">${items.join('')||''}<span>row ${r} →</span></div>`;
+  }
+  el('queue').innerHTML=h;
+}
+
+function drawGrid(){
+  let h='';
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++){
+    const m=t-r-c,on=t<T&&m>=0&&m<M;
+    const isSel=sel[0]===r&&sel[1]===c;
+    h+=`<div class="pe${on?' on':''}${isSel?' sel':''}" tabindex="0" role="button" data-r="${r}" data-c="${c}" aria-label="PE row ${r} column ${c}">
+      ${on?`<span class="m">row ${m}</span>`:''}
+      <span class="w">w = ${W[r][c]}</span>
+      <span class="a">${on?'in '+A[m][r]:'·'}</span>
+      <span class="s">${on?'total '+psum(m,r,c):'idle'}</span></div>`;
+  }
+  el('grid').innerHTML=h;
+}
+
+function drawMats(){
+  const rowIn=m=>t>=m&&t<T+1?' class="done"':'';
+  el('matA').innerHTML=A.map((row,m)=>'<tr>'+row.map((v,r)=>`<td${t>=m+r&&t-m-r<N?' class="done"':''}>${v}</td>`).join('')+'</tr>').join('');
+  let h='';
+  for(let m=0;m<M;m++){
+    h+='<tr>';
+    for(let c=0;c<N;c++){
+      const d=doneAt(m,c),v=psum(m,N-1,c);
+      if(t===d)h+=`<td class="new">${v}</td>`;
+      else if(t>d)h+=`<td class="done">${v}</td>`;
+      else h+='<td></td>';
+    }
+    h+='</tr>';
+  }
+  el('matC').innerHTML=h;
+}
+
+function narrate(){
+  if(t>=T){el('say').textContent=`Done after ${T} ticks. All 16 answers match NumPy. Doing it one MAC at a time would take 64 ticks.`;return}
+  let busy=0;for(let r=0;r<N;r++)for(let c=0;c<N;c++){const m=t-r-c;if(m>=0&&m<M)busy++}
+  const [r,c]=sel,m=t-r-c;
+  let s=`${busy} of 16 PEs busy. `;
+  if(m>=0&&m<M){
+    const above=r>0?psum(m,r-1,c):0;
+    s+=`Selected PE (row ${r}, col ${c}) is working on input row ${m}: ${above} from above + ${A[m][r]} × weight ${W[r][c]} = ${psum(m,r,c)}.`;
+    if(r===N-1)s+=` That is the finished answer C[${m}][${c}].`;
+  }else s+=`Selected PE (row ${r}, col ${c}) is idle this tick. Click a red box to see its sum.`;
+  el('say').textContent=s;
+}
+
+function draw(){
+  el('tick').textContent=t<T?`Tick ${t}`:`Tick ${T}: done`;
+  el('phase').textContent=phase(t);
+  el('slider').value=t;
+  drawQueue();drawGrid();drawMats();narrate();
+}
+
+function stop(){clearInterval(timer);timer=null;el('play').textContent='Play'}
+function go(d){t=Math.max(0,Math.min(T,t+d));draw();if(t>=T)stop()}
+el('next').addEventListener('click',()=>{stop();go(1)});
+el('prev').addEventListener('click',()=>{stop();go(-1)});
+el('slider').addEventListener('input',e=>{stop();t=+e.target.value;draw()});
+el('play').addEventListener('click',()=>{
+  if(timer){stop();return}
+  if(t>=T)t=0;
+  el('play').textContent='Pause';draw();
+  timer=setInterval(()=>go(1),1300);
+});
+function pick(e){const p=e.target.closest('.pe');if(!p)return;sel=[+p.dataset.r,+p.dataset.c];draw();
+  const q=el('grid').querySelector(`[data-r="${sel[0]}"][data-c="${sel[1]}"]`);if(q)q.focus()}
+el('grid').addEventListener('click',pick);
+el('grid').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(e)}});
+draw();
+
+// ---------- static content ----------
+const files=[
+ ['pe.py','One PE in Python: holds an active and a waiting weight, does total + number × weight.'],
+ ['systolic_array.py','The 4×4 grid in Python, tick by tick. Run it to print the wave diagram.'],
+ ['control_unit.py','Cuts big matrices into 4×4 tiles, runs them, adds results, checks against NumPy. Runs the 10×784 and 64×64 examples.'],
+ ['metrics.py','The formulas: tick count, speed-up, utilisation.'],
+ ['test_systolic_array.py','Five automatic Python checks (small matrix, many rows, negative numbers, odd sizes, huge numbers).'],
+ ['pe.sv','One PE as real hardware (SystemVerilog).'],
+ ['systolic_array.sv','The 4×4 grid in hardware, with the input stagger, output deskew and the "row ready" signal.'],
+ ['systolic_array_tb.sv','The examiner: runs two tests on the hardware and prints PASS or FAIL.'],
+ ['run_all.sh','One command that runs everything and prints a summary.'],
+ ['README.md, HANDOFF.md','Notes for the team and for AI helpers.']
+];
+el('files').innerHTML=files.map(f=>`<tr><td><code>${f[0]}</code></td><td>${f[1]}</td></tr>`).join('');
+
+const bars=[
+ ['10×784 × 784×1',[[7840/9408,'old: 0.83×','old'],[7840/3332,'pipelined: 2.35×','mid'],[7840/1967,'double-buffered: 3.99×','new']]],
+ ['64×64 × 64×64',[[262144/18176,'pipelined: 14.4×','mid'],[262144/16391,'double-buffered: 16.0×','new']]]
+];
+const max=16;
+el('bars').innerHTML=bars.map(b=>`<div class="bar"><span>${b[0]}</span><div class="track">`+
+ b[1].map(x=>`<div class="fill ${x[2]}" style="width:${Math.max(22,x[0]/max*100)}%">${x[1]}</div>`).join('')+`</div></div>`).join('')+
+ `<div class="bar"><span>Best possible</span><div class="track"><div class="fill old" style="width:100%">16× (all 16 PEs busy every tick)</div></div></div>`;
+
+const Z='<span class="who z">Zainab</span>',Mr='<span class="who m">Maryam</span>',B='<span class="who b">Both</span>';
+const tasks=[
+ ['A. Double-buffered weights (done)',Z,'Give every PE a second "waiting" weight register. While one tile is being computed, the next tile\'s weights load in the background, so tiles run back to back with no drain gap. Change the Python model and the SystemVerilog, then re-measure. Result: 3.99× on the 784 example and 16.0× on 64×64.','Done: Python and RTL tests pass, including 3 tiles back to back.'],
+ ['B. Control unit in hardware',Z,'Move the tiling logic from Python into SystemVerilog: small memories hold A, W and C, and a state machine loads tiles, streams rows and adds up results by itself. A new testbench checks a full multiply, for example 8×12 × 12×8.','The hardware computes a multi-tile matrix on its own and the testbench says PASS.'],
+ ['C. Synthesis with Yosys',Mr,'Use Yosys (free, works on a Mac: brew install yosys) to turn the SystemVerilog into a gate-level circuit and record how big it is: logic cells, flip-flops and multipliers. Nothing is built on a real chip; this is an estimate of the circuit. Do it now on the current design, then again after A and B.','A table of circuit size for each version, with the Yosys commands used.'],
+ ['D. Waveform figures',Mr,'Open systolic_array.vcd in Surfer or GTKWave. Take screenshots that show the fill, stream and drain phases, in_valid and out_valid, and a finished answer coming out. Label them for the report.','2 or 3 labelled screenshots that match the animation on this page.'],
+ ['E. Report and viva',B,'Write the report (outline below) and practise the questions on this page together.','Report submitted; each of you can explain the animation without notes.']
+];
+el('tasks').innerHTML=tasks.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('');
+
+const report=[
+ ['1. Introduction',Z,'The problem (matrix multiply in AI), our goal, summary of results.'],
+ ['2. Background',Mr,'What a systolic array is, weight-stationary design, where it is used in real chips (Google TPU).'],
+ ['3. Design',Z,'PE, grid, skew and deskew, timing formula M + 6, tiling, double buffering, hardware controller.'],
+ ['4. Implementation',Z,'Python model and SystemVerilog modules; how they map to each other.'],
+ ['5. Verification',Mr,'NumPy checks, the self-checking testbench, the cycle-count check, the broken-PE test, waveform figures.'],
+ ['6. Results',B,'Tick counts, speed-up and utilisation charts; circuit size from Yosys (task C).'],
+ ['7. Limitations and future work',B,'Overflow, 32-bit numbers, what was not built.'],
+ ['8. Conclusion',Z,'What we achieved in a few lines.']
+];
+el('report').innerHTML=report.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+
+const order=[
+ ['Now','Both read this page. Maryam starts C (synthesis on the current design) and D (screenshots).'],
+ ['Next','A is done. Maryam writes report chapters 2 and 5.'],
+ ['Then','Zainab builds B (hardware controller); Maryam re-runs synthesis on the new versions.'],
+ ['Last','Both write the results chapter, check every number with ./run_all.sh, and practise the viva.']
+];
+el('order').innerHTML=order.map(o=>`<div><b>${o[0]}</b>${o[1]}</div>`).join('');
+
+const qa=[
+ ['What is a systolic array?','A grid of simple processing elements that each do one multiply-add per clock tick and pass data only to their neighbours. Data is "pumped" through it like blood through a heart.'],
+ ['What does one PE do?','It stores one weight. Each tick: new total = total from above + input from the left × weight. It passes the input right and the total down.'],
+ ['Why is it called weight-stationary?','The weights stay fixed inside the PEs while inputs and partial sums move. One weight is reused for every input row, so we load it once and stream many rows.'],
+ ['Why are the inputs staggered (skewed)?','A total needs one tick to move down a row, so the input it must meet has to arrive one tick later at each row. Row r is delayed r ticks.'],
+ ['How many ticks for M rows, and why?','M + 6 for a 4×4 array: 3 ticks to fill, M ticks of streaming, 3 to drain. In general M + 2N − 2.'],
+ ['What is the difference between latency and throughput?','Latency: how long one row takes to pass through (7 ticks). Throughput: how often a new result comes out (one row per tick).'],
+ ['What is the maximum possible speed-up?','16×, because there are 16 PEs and at best all of them do a useful MAC every tick.'],
+ ['Why is utilisation only 14.7% on the 10×784 × 784×1 example?','W has only 1 column, so 3 of 4 PE columns hold padded zeros (max 25%), and each tile loses 7 of 17 ticks to loading, filling and draining. 25% × 10/17 = 14.7%.'],
+ ['Why is padding with zeros safe?','Zero times anything is zero, so padded spots add nothing to the answer. They only waste PE time.'],
+ ['How did you check the hardware is correct?','A self-checking testbench compares every output with the expected answer, checks the tick count is exactly M + 6, and we broke the PE on purpose to make sure it reports FAIL.'],
+ ['What is a VCD file?','A recording of every signal in the simulation over time. A waveform viewer draws it as a timeline.'],
+ ['What happens if numbers get too big?','The hardware uses 32-bit signed numbers, so they wrap round on overflow. Python integers never overflow.'],
+ ['Where are systolic arrays used in real life?','Google\'s TPU chips for AI use a large weight-stationary systolic array (the first TPU used a 256×256 grid of 8-bit multipliers).'],
+ ['What is double buffering and why does it help?','Each PE has a second weight register. The next tile\'s weights load into it while the current tile runs, and a swap flag travelling with the first row of the new tile tells each PE when to switch. Tiles run back to back, so the 7 ticks per tile spent loading and draining disappear: 3332 → 1967 ticks on the 784 job.'],
+ ['Why must a tile last at least 7 ticks?','The next weights can only go into the shadow registers after every PE has switched to the current tile. The last PE (bottom-right) switches 6 ticks after the first, so the next load is at tick 6 and the next tile can start at tick 7.'],
+ ['What is the difference between the Python and SystemVerilog versions?','Python is a quick simulation model; SystemVerilog describes the actual hardware wiring. Both give the same answers and the same tick counts.']
+];
+el('qa').innerHTML=qa.map(q=>`<details><summary>${q[0]}</summary><p>${q[1]}</p></details>`).join('');
+
+const gloss=[
+ ['Clock tick / cycle','One beat of the hardware\'s drum. Everything updates together on each tick.'],
+ ['Register','A tiny memory that takes a new value on each tick.'],
+ ['MAC','Multiply-accumulate: one multiply and one add, total + a × w.'],
+ ['PE','Processing element: one tiny calculator in the grid.'],
+ ['Matrix / tile','A table of numbers / a 4×4 piece of a bigger table.'],
+ ['Padding','Filling missing spots of an edge tile with zeros.'],
+ ['Skew / deskew','Delaying inputs so they meet the right totals / delaying outputs so a row comes out together.'],
+ ['Pipelining','Overlapping work so a new item starts before the last one finishes.'],
+ ['Latency / throughput','Time for one item to get through / how many items finish per tick.'],
+ ['Utilisation','Share of PE time spent on useful work.'],
+ ['SystemVerilog / RTL','A language for describing hardware / the register-level hardware description written in it.'],
+ ['Testbench','Code that tests a hardware design by feeding it inputs and checking outputs.'],
+ ['Simulation','Running the hardware description on a computer to see what it would do.'],
+ ['Synthesis','Turning the hardware description into a real circuit of logic gates.'],
+ ['FPGA','A chip that can be rewired by software to become any digital circuit, ours included.'],
+ ['LUT / DSP block','The basic logic cell of an FPGA / a built-in fast multiplier on an FPGA.'],
+ ['Double buffering','Keeping a second copy so the next data loads while the current data is used.']
+];
+el('gloss').innerHTML=gloss.map(g=>`<dt>${g[0]}</dt><dd>${g[1]}</dd>`).join('');
+}
+</script>
+</body>
+</html>

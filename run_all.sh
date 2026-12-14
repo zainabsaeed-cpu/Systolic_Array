@@ -15,18 +15,19 @@ fi
 python_ok=FAIL
 large_ok=FAIL
 sv_ok=FAIL
+ctrl_ok=FAIL
 
-echo "=== Python 4x4 test ==="
+echo "=== Python unit tests ==="
 if python3 test_systolic_array.py; then
     python_ok=PASS
 fi
 
 echo
-echo "=== Python 10x784 by 784x1 tiled test ==="
+echo "=== Python tiled tests (10x784 by 784x1, 64x64 by 64x64) ==="
 large_output="$(python3 control_unit.py 2>&1)"
 large_status=$?
 printf "%s\n" "$large_output"
-if [ "$large_status" -eq 0 ] && printf "%s" "$large_output" | grep -q "Tiled result shape: (10, 1)" && printf "%s" "$large_output" | grep -q "NumPy match: True"; then
+if [ "$large_status" -eq 0 ] && printf "%s" "$large_output" | grep -q "All tiled examples match NumPy: True"; then
     large_ok=PASS
 fi
 
@@ -37,7 +38,7 @@ if command -v iverilog >/dev/null 2>&1 && command -v vvp >/dev/null 2>&1; then
     if iverilog -g2012 -s systolic_array_tb -o systolic_array_tb.out pe.sv systolic_array.sv systolic_array_tb.sv &&
        sv_output="$(vvp systolic_array_tb.out 2>&1)"; then
         printf "%s\n" "$sv_output"
-        if printf "%s" "$sv_output" | grep -q "SystemVerilog 4x4 check: PASS"; then
+        if printf "%s" "$sv_output" | grep -q "SystemVerilog pipelined check: PASS"; then
             sv_ok=PASS
         fi
     fi
@@ -46,20 +47,27 @@ else
 fi
 
 echo
+echo "=== SystemVerilog tiling controller (whole matrix multiply in hardware) ==="
+if command -v iverilog >/dev/null 2>&1 && command -v vvp >/dev/null 2>&1; then
+    ctrl_output=""
+    if iverilog -g2012 -s tiled_matmul_tb -o tiled_matmul_tb.out pe.sv systolic_array.sv tiled_matmul.sv tiled_matmul_tb.sv &&
+       ctrl_output="$(vvp tiled_matmul_tb.out 2>&1)"; then
+        printf "%s\n" "$ctrl_output"
+        if printf "%s" "$ctrl_output" | grep -q "SystemVerilog tiled controller check: PASS"; then
+            ctrl_ok=PASS
+        fi
+    fi
+fi
+
+echo
 echo "=== Summary ==="
-echo "Python 4x4 NumPy test: $python_ok"
-echo "Python 10x784 by 784x1 test: $large_ok"
-echo "SystemVerilog 4x4 self-check: $sv_ok"
+echo "Python unit tests: $python_ok"
+echo "Python tiled NumPy tests: $large_ok"
+echo "SystemVerilog pipelined self-check: $sv_ok"
+echo "SystemVerilog tiling controller check: $ctrl_ok"
+printf "%s\n" "$large_output" | grep "^Summary"
 
-cycle_count="$(printf "%s" "$large_output" | awk '/^Cycle count:/ {print $3}')"
-utilisation="$(printf "%s" "$large_output" | awk '/^PE utilisation:/ {print $3}')"
-speed_up="$(printf "%s" "$large_output" | awk '/^Speed-up:/ {print $2}')"
-echo "Tiled 10x784 array cycles: ${cycle_count:-unknown}"
-echo "PE utilisation: ${utilisation:-unknown}"
-echo "Sequential baseline: 7840 cycles"
-echo "Speed-up: ${speed_up:-unknown}"
-
-if [ "$python_ok" = PASS ] && [ "$large_ok" = PASS ] && [ "$sv_ok" = PASS ]; then
+if [ "$python_ok" = PASS ] && [ "$large_ok" = PASS ] && [ "$sv_ok" = PASS ] && [ "$ctrl_ok" = PASS ]; then
     exit 0
 fi
 exit 1

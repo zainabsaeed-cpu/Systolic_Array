@@ -2,3 +2,5 @@ __pycache__/
 *.py[cod]
 systolic_array.vcd
 systolic_array_tb.out
+tiled_matmul.vcd
+tiled_matmul_tb.out
