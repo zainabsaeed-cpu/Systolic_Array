@@ -4,11 +4,9 @@
 |---|---|
 | [fig1_test1_first_result.png](fig1_test1_first_result.png) | Test 1: 4 rows go in (35-65 ns edges), results come out 95-125 ns. Latency 7 cycles; first result row **12 8 7 13** boxed. |
 | [fig2_test2_fill_stream_drain.png](fig2_test2_fill_stream_drain.png) | Test 2: 12 signed rows. **Fill** (rows in, no result yet), **stream** (a row in and a result out every edge, all 16 PEs busy), **drain** (no new rows, last results leave). 18 cycles. |
-| `raw/` | The same two views exactly as Surfer drew them, without labels. |
 
 Both come from `systolic_array.vcd`, written by `./run_all.sh` (the array testbench).
-The labels were added by `python3 docs/figures/label_figures.py`, which finds the
-clock edges in each picture so every label sits at the right time.
+The coloured labels were added to the Surfer pictures afterwards.
 
 ## Grading Hall words for the figures
 
