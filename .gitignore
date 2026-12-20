@@ -4,3 +4,6 @@ systolic_array.vcd
 systolic_array_tb.out
 tiled_matmul.vcd
 tiled_matmul_tb.out
+synth/build/
+digits/build/
+digit_classifier_tb.out

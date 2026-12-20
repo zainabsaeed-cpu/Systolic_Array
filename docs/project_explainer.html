@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Systolic array explained</title>
-<meta name="claude:search" content="A beginner's explainer of a 4x4 systolic array that multiplies matrices, with a step-through animation of 16 processing elements passing numbers to their neighbours each clock tick. Covers the processing element, input skew, pipelining, tiling of big matrices, speed-up and utilisation, the Python and SystemVerilog files, a team work plan and viva questions. Like a study guide or course notes for a computer architecture project.">
+<meta name="claude:search" content="A beginner's explainer of a 4x4 systolic array that multiplies matrices, with a step-through animation of 16 processing elements passing numbers to their neighbours each clock tick. Covers the processing element, input skew, pipelining, tiling of big matrices, double-buffered weights, the hardware tiling controller, speed-up and utilisation, circuit size from Yosys synthesis, labelled waveform figures, the Python and SystemVerilog files, a team work plan and viva questions. Like a study guide or course notes for a computer architecture project.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -105,6 +105,10 @@ dl{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:8px 18px;
 dt{font-weight:600}dd{margin:0}
 @media(max-width:560px){dl{grid-template-columns:minmax(0,1fr)}dd{margin-bottom:8px}}
 footer{font-size:14px;color:var(--soft)}
+figure{margin:0 0 22px}
+figure img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--line);background:#0b151d}
+figcaption{font-size:14.5px;color:var(--soft);margin-top:6px;max-width:none}
+td.n,th.n{text-align:right!important;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
 </style>
@@ -153,7 +157,7 @@ footer{font-size:14px;color:var(--soft)}
 </section>
 
 <nav class="scroll" aria-label="Sections">
-  <a href="#problem">The problem</a><a href="#pe">One PE</a><a href="#grid">The grid</a><a href="#timing">Timing</a><a href="#tiles">Big matrices</a><a href="#measure">Measuring</a><a href="#built">What we built</a><a href="#results">Results</a><a href="#plan">Plan and work split</a><a href="#viva">Viva questions</a><a href="#words">Glossary</a>
+  <a href="#problem">The problem</a><a href="#pe">One PE</a><a href="#grid">The grid</a><a href="#timing">Timing</a><a href="#tiles">Big matrices</a><a href="#controller">The manager</a><a href="#measure">Measuring</a><a href="#built">What we built</a><a href="#results">Results</a><a href="#digits">Digits</a><a href="#size">Circuit size</a><a href="#plan">Plan and work split</a><a href="#viva">Viva questions</a><a href="#words">Glossary</a>
 </nav>
 
 <section class="band" id="problem">
@@ -222,13 +226,20 @@ footer{font-size:14px;color:var(--soft)}
     <h2>Timing: fill, stream, drain</h2>
     <p>Think of a laundry room. The first load has to go through the washer and the dryer, but once it's running a new load can start every hour. The pipeline is the same:</p>
     <div class="steps">
-      <div><b>Fill: 3 ticks</b>The wave is still spreading into the grid. Some boxes are idle.</div>
-      <div><b>Stream: M ticks</b>One new row of A goes in every tick. With enough rows, all 16 boxes are busy.</div>
-      <div><b>Drain: 3 ticks</b>The last row finishes its way out. Boxes go idle again.</div>
+      <div><b>Fill: 6 ticks</b>Rows go in, but no answer has come out yet: the first row is still on its way through the grid.</div>
+      <div><b>Stream: M − 6 ticks</b>A new row goes in AND a finished row comes out on every tick. All 16 boxes are busy.</div>
+      <div><b>Drain: 6 ticks</b>No new rows. The last answers finish their way out.</div>
     </div>
-    <div class="eq">ticks for M rows = M + 6 &nbsp;&nbsp;(4 rows → 10 ticks, 12 rows → 18 ticks)</div>
+    <div class="eq">ticks for M rows = 6 + (M − 6) + 6 = M + 6 &nbsp;&nbsp;(4 rows → 10 ticks, 12 rows → 18 ticks)</div>
+    <p>With 6 rows or fewer there is no stream phase: all the rows are in before the first answer comes out. Test 1 (4 rows, the animation above) is like that; Test 2 (12 rows) shows all three phases.</p>
     <p>Two words examiners love: <b>latency</b> is how long ONE row takes to get through (7 ticks). <b>Throughput</b> is how often a new answer comes out once things are running (one row every tick). Pipelining doesn't make a single row faster, it lets many rows overlap.</p>
     <p>The old version you had before ran one PE row at a time and cleared everything between rows, so it took 16 ticks for 4 rows and could never beat the slow way.</p>
+    <h3>What it looks like in the hardware simulation</h3>
+    <p>These are the real signals from <code>systolic_array.vcd</code>, drawn by the Surfer waveform viewer. <code>clk</code> is the tick; data is taken in on each rising edge. <code>in_valid</code> and <code>view_a0..3</code> are a row of A going in; <code>out_valid</code> and <code>view_c0..3</code> are a finished row of C coming out.</p>
+    <figure><img src="figures/fig1_test1_first_result.png" alt="Waveform of Test 1: four input rows enter between 35 and 65 ns; out_valid rises at 95 ns and the first result row 12 8 7 13 appears, followed by 9 7 1 7, 3 3 4 6 and 6 9 5 8.">
+      <figcaption>Figure 1. Test 1: row 0 goes in at the 35 ns edge and its answer 12 8 7 13 comes out at the 95 ns edge, the 7th edge (latency 7). 4 rows take 10 ticks.</figcaption></figure>
+    <figure><img src="figures/fig2_test2_fill_stream_drain.png" alt="Waveform of Test 2 with 12 signed rows, shaded into fill (160 to 225 ns), stream (225 to 280 ns) and drain (280 to 345 ns).">
+      <figcaption>Figure 2. Test 2: 12 rows. Fill (rows in, no answer yet), stream (a row in and an answer out every tick), drain (last answers leave). 6 + 6 + 6 = 18 ticks.</figcaption></figure>
   </div>
 </section>
 
@@ -251,12 +262,36 @@ footer{font-size:14px;color:var(--soft)}
       <h3>Double buffering: the next weights wait in a second slot</h3>
       <p>Every PE has two weight registers: the <b>active</b> one in use and a <b>shadow</b> one for the next tile. The next tile's weights are loaded into the shadow while the current tile is still running. The first row of every tile carries a <b>swap flag</b> that travels with the data, so each PE switches to its new weight exactly when that tile's first row arrives. Tiles now follow each other with no gap:</p>
       <div class="eq">1 + 195 × 10 + 10 + 6 = 1967 ticks (was 3332)</div>
-      <p>The new weights can go into the shadow only after the last PE (bottom-right) has switched, 6 ticks into a tile. So a tile must last at least 7 ticks; shorter tiles get a few empty ticks. For now the control unit exists only in Python. Building it in hardware is task B.</p>
+      <p>The new weights can go into the shadow only after the last PE (bottom-right) has switched, 6 ticks into a tile. So a tile must last at least 7 ticks; shorter tiles get a few empty ticks. The tiling is now also done by the hardware itself: see the next section.</p>
     </div>
   </div>
 </section>
 
-<section class="band alt" id="measure">
+<section class="band alt" id="controller">
+  <div class="wrap two">
+    <div>
+      <h2>The manager: tiling done by the hardware itself</h2>
+      <p>In Python, a loop decided which tile comes next. In <code>tiled_matmul.sv</code> a small <b>controller</b> does the same job in hardware, so one <code>start</code> pulse runs a whole multiply of any size.</p>
+      <h3>What is inside</h3>
+      <div class="box"><p><b>Three memories</b> hold A, W and the answer C. The testbench writes A and W in before pressing start.</p></div>
+      <div class="box"><p><b>A state machine</b> (the manager) moves through four states: <b>IDLE</b> (waiting) → <b>LOAD</b> (1 tick: the first tile's weights go into the shadow registers) → <b>STREAM</b> (one row of A per tick; the next tile's weights are loaded 6 ticks into each tile) → <b>DRAIN</b> (wait for the last answers) → back to IDLE with <code>done</code> = 1.</p></div>
+      <div class="box"><p><b>The 4×4 array</b>, the same pipelined, double-buffered one as before.</p></div>
+    </div>
+    <div>
+      <h3>The tag pipeline: labels that travel with the data</h3>
+      <p>An answer row comes out of the array 7 ticks after its input went in. By then the manager has moved on, so how does it know where the answer belongs? Each input row gets a <b>label</b> that is shifted along 7 registers, exactly as long as the array takes:</p>
+      <div class="steps" style="grid-template-columns:minmax(0,1fr)">
+        <div><b>Which row of C</b>so the answer goes in the right place.</div>
+        <div><b>Which 4 columns</b>(the column strip of W this tile came from).</div>
+        <div><b>First tile along K?</b>If yes, <b>write</b> the answer into C. If no, <b>add</b> it to what is already there.</div>
+      </div>
+      <h3>Checked like the rest</h3>
+      <p>Five tests: 4×4×4 (12 ticks), 9×13×6 with padding (80), 3×5×7 with short tiles (32), 10×784×1 (1968) and 64×64×64 (16392). Every value of C is checked. Each count is the Python double-buffered count <b>plus 1</b>: the extra tick writes the last answer row into C.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="measure">
   <div class="wrap two">
     <div>
       <h2>Measuring: speed-up and utilisation</h2>
@@ -275,7 +310,7 @@ footer{font-size:14px;color:var(--soft)}
   </div>
 </section>
 
-<section class="band" id="built">
+<section class="band alt" id="built">
   <div class="wrap">
     <h2>What we built: the same machine, written twice</h2>
     <p>The <b>Python</b> version is a simulation, like a blueprint you can test quickly. The <b>SystemVerilog</b> version describes real hardware: the same wiring a chip or FPGA would have. Both must give the same answers and the same tick counts, and they do.</p>
@@ -286,26 +321,72 @@ footer{font-size:14px;color:var(--soft)}
     </table>
     </div>
     <h3>How we know it's right</h3>
-    <p><b>NumPy</b> is a trusted Python maths library. Every Python answer is compared with NumPy's. The SystemVerilog <b>testbench</b> is like an examiner: it feeds in matrices, collects the answers and marks them PASS or FAIL. It also checks the tick count is exactly M + 6, which only works if the pipeline really overlaps. To prove the examiner isn't asleep, we broke the PE on purpose (added +1 to every sum) and it correctly reported FAIL.</p>
+    <p><b>NumPy</b> is a trusted Python maths library. Every Python answer is compared with NumPy's. The SystemVerilog <b>testbench</b> is like an examiner: it feeds in matrices, collects the answers and marks them PASS or FAIL. It also checks the tick count is exactly M + 6, which only works if the pipeline really overlaps. To prove the examiner isn't asleep, we planted six bugs on purpose, one at a time, and every one made a test FAIL: a PE that adds +1, a PE that ignores the swap flag, weights loaded one tick too early (in the array testbench and again in the controller), a controller that always adds into C instead of writing the first tile, and A not padded with zeros.</p>
     <h3>The tools</h3>
-    <p><b>Icarus Verilog</b> (<code>iverilog</code>, <code>vvp</code>) runs the hardware design on your laptop as a simulation. It records every wire's value over time into <code>systolic_array.vcd</code>. <b>Surfer</b> or <b>GTKWave</b> draws that recording as a <b>waveform</b>, a timeline of signals. Running <code>./run_all.sh</code> runs everything and prints a summary.</p>
+    <p><b>Icarus Verilog</b> (<code>iverilog</code>, <code>vvp</code>) runs the hardware design on your laptop as a simulation. It records every wire's value over time into <code>systolic_array.vcd</code>. <b>Surfer</b> or <b>GTKWave</b> draws that recording as a <b>waveform</b>, a timeline of signals. Running <code>./run_all.sh</code> runs everything and prints a summary. <b>Yosys</b> turns the design into a list of basic gates and flip-flops so we can count its size (<code>./synth/run_yosys.sh</code>); <b>sv2v</b> first rewrites our SystemVerilog in plain Verilog because Yosys can't read our array ports.</p>
   </div>
 </section>
 
-<section class="band alt" id="results">
+<section class="band" id="results">
   <div class="wrap">
     <h2>Results: from slower than one calculator to the 16× maximum</h2>
     <div class="bars" id="bars"></div>
     <p style="font-size:14px;color:var(--soft)">Speed-up compared with one calculator doing one MAC per tick. Grey = old version, dark = pipelined, red = pipelined with double-buffered weights. All numbers from <code>./run_all.sh</code>.</p>
     <h3>What is still not done or not true yet</h3>
-    <p>The tiling controller is only in Python. Tiles shorter than 7 rows need empty ticks. Running on a real chip is out of scope; circuit size will come from Yosys synthesis (task C). Numbers are 32-bit and wrap round if they overflow. The waveform screenshot, report and viva prep are not done.</p>
+    <p>The hardware controller adds 1 tick at the end (1968 and 16392 ticks). These counts do not include the time to write A and W into the memories. Tiles shorter than 7 rows need empty ticks. It runs only in simulation: there is no real chip or FPGA, so no clock speed or power figure. Numbers are 32-bit and wrap round if they overflow. The memories are made of flip-flops, not real SRAM. Viva practice is not done yet.</p>
   </div>
 </section>
 
-<section class="band" id="plan">
+<section class="band alt" id="digits">
+  <div class="wrap">
+    <h2>A real job: reading handwritten digits</h2>
+    <p>We trained a small neural network on 1,437 pictures of handwritten digits (8×8 pixels each) and tested it on 360 others. It is two matrix multiplications: <b>64 pixels → 32 hidden values → 10 scores</b>. After the first one, negative values become 0 (<b>ReLU</b>). The digit with the highest score is the answer. The weights are rounded to whole numbers from −127 to 127, because our PEs use whole numbers.</p>
+    <table class="t">
+      <tr><th></th><th>One calculator</th><th>Our array</th></tr>
+      <tr><td>Correct digits</td><td>350 of 360 (97.22%)</td><td>350 of 360 (97.22%)</td></tr>
+      <tr><td>Ticks for all 360 pictures</td><td>852,480</td><td>54,734 (15.58× fewer)</td></tr>
+      <tr><td>Ticks for one picture alone</td><td>2,368</td><td>1,066 (2.22× fewer)</td></tr>
+    </table>
+    <p>Every score is identical in the plain loop, the Python array and the SystemVerilog design, so the 10 mistakes come from the small network and not from the array. One picture alone is slow because every tile lasts at least 7 ticks. Adding the fixed numbers (bias), ReLU and picking the highest score are done outside the hardware.</p>
+  </div>
+</section>
+
+<section class="band" id="size">
+  <div class="wrap">
+    <h2>Circuit size: counting the parts with Yosys</h2>
+    <p>So far we only <b>timed</b> the design. Synthesis <b>counts its parts</b>: Yosys reads the SystemVerilog and turns it into basic gates. A <b>flip-flop</b> remembers 1 bit from one tick to the next, so a 32-bit register is 32 flip-flops. <b>Logic cells</b> are the small gates (AND, XOR, switches) that the multipliers and adders are made of. All numbers come from <code>./synth/run_yosys.sh</code> (Yosys 0.72).</p>
+    <div class="scroll">
+      <table class="t">
+        <thead><tr><th>Design</th><th>Version</th><th class="n">Flip-flops</th><th class="n">Multipliers</th><th class="n">Adders</th><th class="n">Total cells</th></tr></thead>
+        <tbody>
+          <tr><td>One 32-bit multiplier alone</td><td>reference</td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">2,959</td></tr>
+          <tr><td>One PE</td><td>original</td><td class="n">96</td><td class="n">1</td><td class="n">1</td><td class="n">3,211</td></tr>
+          <tr><td>One PE</td><td>double-buffered</td><td class="n">129</td><td class="n">1</td><td class="n">1</td><td class="n">3,274</td></tr>
+          <tr><td>4×4 array</td><td>original</td><td class="n">1,024</td><td class="n">16</td><td class="n">12</td><td class="n">50,522</td></tr>
+          <tr><td>4×4 array</td><td>pipelined + double-buffered</td><td class="n">2,317</td><td class="n">16</td><td class="n">12</td><td class="n">52,190</td></tr>
+          <tr><td>Whole accelerator (tiled_matmul, 8×8 memories)</td><td>current</td><td class="n">8,714</td><td class="n">18</td><td class="n">65</td><td class="n">76,800</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="two" style="margin-top:18px">
+      <div>
+        <div class="box"><p><b>The multiplier is almost the whole PE:</b> 2,959 of its 3,274 cells (90.4%).</p></div>
+        <div class="box"><p><b>Double buffering is cheap:</b> the shadow weight and swap flag add 33 flip-flops per PE, only 2.0% more cells. For the whole array, pipelining and double buffering together add 3.3% more cells and cut the 784 job from 9408 to 1967 ticks.</p></div>
+        <div class="box"><p><b>12 adders, not 16:</b> the top row always adds 0, so Yosys removes those 4 adders.</p></div>
+      </div>
+      <div>
+        <div class="box"><p><b>Inside the accelerator</b> (memories cut out into their own block): memories 26.5% of the cells, the manager 8.6%, the array 64.8%. The 2 extra multipliers come from one line, <code>total_rows = m_dim × k_tiles × n_tiles</code>.</p></div>
+        <div class="box"><p><b>Memories kept small on purpose</b> (8×8 words each). Built from flip-flops, the testbench's 64×784×64 memories would be far bigger than everything else. A real chip would use SRAM.</p></div>
+        <div class="box"><p><b>Cells are not chip area.</b> Yosys used generic gates, not a real FPGA or chip library, so we use the counts only to compare our own versions.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="plan">
   <div class="wrap">
     <h2>Plan and work split</h2>
-    <p>Four improvements are next. Zainab takes the two design changes; Maryam takes the hardware measurement and the figures. Maryam's tasks can start today because they work on the current design and are simply re-run later.</p>
+    <p>All four improvements are done: Zainab's two design changes (A and B) and Maryam's measurement and figures (C and D). What is left is the report and the viva.</p>
     <div class="scroll">
     <table class="t stack">
       <thead><tr><th>Task</th><th>Who</th><th>What it means</th><th>Done when</th></tr></thead>
@@ -324,7 +405,7 @@ footer{font-size:14px;color:var(--soft)}
   </div>
 </section>
 
-<section class="band alt" id="viva">
+<section class="band" id="viva">
   <div class="wrap">
     <h2>Viva questions, with short answers</h2>
     <p>Practise saying these out loud without reading. If you can explain the animation at the top, you can answer most of them.</p>
@@ -332,14 +413,14 @@ footer{font-size:14px;color:var(--soft)}
   </div>
 </section>
 
-<section class="band" id="words">
+<section class="band alt" id="words">
   <div class="wrap">
     <h2>Glossary</h2>
     <dl id="gloss"></dl>
   </div>
 </section>
 
-<footer class="band alt"><div class="wrap">CS-339 systolic array project explainer. Numbers come from <code>./run_all.sh</code> run on 15 Dec 2026. Double-buffered results added the same day.</div></footer>
+<footer class="band"><div class="wrap">CS-339 systolic array project explainer. Cycle counts from <code>./run_all.sh</code> (all checks passed again on 20 Dec 2026). Circuit size from <code>./synth/run_yosys.sh</code> and waveform figures from Surfer, both 20 Dec 2026.</div></footer>
 
 <script>
 {
@@ -354,8 +435,8 @@ function doneAt(m,c){return m+(N-1)+c} // bottom PE finishes C[m][c] at this tic
 
 function phase(t){
   if(t<0)return'Before start';
-  if(t<N-1)return'Filling';
-  if(t<M)return'All rows streaming';
+  if(t<2*N-2)return'Filling';
+  if(t<M)return'Streaming';
   return t<T?'Draining':'Finished';
 }
 
@@ -449,10 +530,17 @@ const files=[
  ['systolic_array.py','The 4×4 grid in Python, tick by tick. Run it to print the wave diagram.'],
  ['control_unit.py','Cuts big matrices into 4×4 tiles, runs them, adds results, checks against NumPy. Runs the 10×784 and 64×64 examples.'],
  ['metrics.py','The formulas: tick count, speed-up, utilisation.'],
- ['test_systolic_array.py','Five automatic Python checks (small matrix, many rows, negative numbers, odd sizes, huge numbers).'],
- ['pe.sv','One PE as real hardware (SystemVerilog).'],
+ ['test_systolic_array.py','Seven automatic Python checks (small matrix, many rows with negatives, all 16 PEs busy, odd sizes, double-buffered tiles, the 3332 → 1967 tick saving, huge numbers).'],
+ ['pe.sv','One PE as real hardware (SystemVerilog), with active and shadow weights and the swap flag.'],
  ['systolic_array.sv','The 4×4 grid in hardware, with the input stagger, output deskew and the "row ready" signal.'],
- ['systolic_array_tb.sv','The examiner: runs two tests on the hardware and prints PASS or FAIL.'],
+ ['systolic_array_tb.sv','The examiner: runs four tests on the array (including back-to-back tiles) and prints PASS or FAIL. Writes systolic_array.vcd.'],
+ ['tiled_matmul.sv','The whole accelerator: memories for A, W and C, the manager (state machine) and the tag pipeline around the array.'],
+ ['tiled_matmul_tb.sv','The examiner for the whole accelerator: five full matrix multiplies, every value and tick count checked.'],
+ ['synth/run_yosys.sh','Counts the circuit\'s parts with Yosys and writes synth/size_table.md. synth/EXPLAINED.md explains the table.'],
+ ['docs/figures/','The labelled waveform figures, and how to make the same view in Surfer.'],
+ ['digit_classifier.py','Reads the 360 test digits with a plain loop and with the array, and compares every score.'],
+ ['digit_classifier_tb.sv','Runs the same digit network on the hardware design.'],
+ ['digits/train_digits.py','Trains the digit network and saves its whole-number weights.'],
  ['run_all.sh','One command that runs everything and prints a summary.'],
  ['README.md, HANDOFF.md','Notes for the team and for AI helpers.']
 ];
@@ -470,9 +558,9 @@ el('bars').innerHTML=bars.map(b=>`<div class="bar"><span>${b[0]}</span><div clas
 const Z='<span class="who z">Zainab</span>',Mr='<span class="who m">Maryam</span>',B='<span class="who b">Both</span>';
 const tasks=[
  ['A. Double-buffered weights (done)',Z,'Give every PE a second "waiting" weight register. While one tile is being computed, the next tile\'s weights load in the background, so tiles run back to back with no drain gap. Change the Python model and the SystemVerilog, then re-measure. Result: 3.99× on the 784 example and 16.0× on 64×64.','Done: Python and RTL tests pass, including 3 tiles back to back.'],
- ['B. Control unit in hardware',Z,'Move the tiling logic from Python into SystemVerilog: small memories hold A, W and C, and a state machine loads tiles, streams rows and adds up results by itself. A new testbench checks a full multiply, for example 8×12 × 12×8.','The hardware computes a multi-tile matrix on its own and the testbench says PASS.'],
- ['C. Synthesis with Yosys',Mr,'Use Yosys (free, works on a Mac: brew install yosys) to turn the SystemVerilog into a gate-level circuit and record how big it is: logic cells, flip-flops and multipliers. Nothing is built on a real chip; this is an estimate of the circuit. Do it now on the current design, then again after A and B.','A table of circuit size for each version, with the Yosys commands used.'],
- ['D. Waveform figures',Mr,'Open systolic_array.vcd in Surfer or GTKWave. Take screenshots that show the fill, stream and drain phases, in_valid and out_valid, and a finished answer coming out. Label them for the report.','2 or 3 labelled screenshots that match the animation on this page.'],
+ ['B. Control unit in hardware (done)',Z,'Move the tiling logic from Python into SystemVerilog: small memories hold A, W and C, and a state machine loads tiles, streams rows and adds up results by itself, using a tag pipeline to know where each answer goes.','Done: tiled_matmul.sv passes 5 whole-multiply tests, including 10×784×1 (1968 ticks) and 64×64×64 (16392).'],
+ ['C. Synthesis with Yosys (done)',Mr,'Use Yosys to turn the SystemVerilog into a gate-level circuit and record how big it is: logic cells, flip-flops and multipliers. Nothing is built on a real chip; this is a count of the circuit\'s parts.','Done: ./synth/run_yosys.sh makes the size table; synth/EXPLAINED.md explains it.'],
+ ['D. Waveform figures (done)',Mr,'Open systolic_array.vcd in Surfer. Show the fill, stream and drain phases, in_valid and out_valid, and a finished answer coming out. Label them for the report.','Done: 2 labelled figures in docs/figures (shown in the Timing section).'],
  ['E. Report and viva',B,'Write the report (outline below) and practise the questions on this page together.','Report submitted; each of you can explain the animation without notes.']
 ];
 el('tasks').innerHTML=tasks.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('');
@@ -490,30 +578,36 @@ const report=[
 el('report').innerHTML=report.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
 
 const order=[
- ['Now','Both read this page. Maryam starts C (synthesis on the current design) and D (screenshots).'],
- ['Next','A is done. Maryam writes report chapters 2 and 5.'],
- ['Then','Zainab builds B (hardware controller); Maryam re-runs synthesis on the new versions.'],
- ['Last','Both write the results chapter, check every number with ./run_all.sh, and practise the viva.']
+ ['Done','A, B, C and D, the digit classifier, and the written report (docs/report).'],
+ ['Now','Both read the whole report and check it can be explained in your own words.'],
+ ['Then','Add the submission date and hand the report in.'],
+ ['Last','Practise the viva questions on this page together.']
 ];
 el('order').innerHTML=order.map(o=>`<div><b>${o[0]}</b>${o[1]}</div>`).join('');
 
 const qa=[
+ ['How does the array recognise digits?','Two matrix multiplications: 64 pixels to 32 hidden values, then to 10 scores. The highest score is the answer. It gets 350 of 360 test pictures right, with the same scores as a plain loop.'],
  ['What is a systolic array?','A grid of simple processing elements that each do one multiply-add per clock tick and pass data only to their neighbours. Data is "pumped" through it like blood through a heart.'],
  ['What does one PE do?','It stores one weight. Each tick: new total = total from above + input from the left × weight. It passes the input right and the total down.'],
  ['Why is it called weight-stationary?','The weights stay fixed inside the PEs while inputs and partial sums move. One weight is reused for every input row, so we load it once and stream many rows.'],
  ['Why are the inputs staggered (skewed)?','A total needs one tick to move down a row, so the input it must meet has to arrive one tick later at each row. Row r is delayed r ticks.'],
- ['How many ticks for M rows, and why?','M + 6 for a 4×4 array: 3 ticks to fill, M ticks of streaming, 3 to drain. In general M + 2N − 2.'],
+ ['How many ticks for M rows, and why?','M + 6 for a 4×4 array. The rows go in over M ticks, and the last row needs 6 more ticks to come out (its 7-tick latency counts the tick it went in). In phases: 6 ticks fill, M − 6 stream, 6 drain. In general M + 2N − 2.'],
  ['What is the difference between latency and throughput?','Latency: how long one row takes to pass through (7 ticks). Throughput: how often a new result comes out (one row per tick).'],
  ['What is the maximum possible speed-up?','16×, because there are 16 PEs and at best all of them do a useful MAC every tick.'],
  ['Why is utilisation only 14.7% on the 10×784 × 784×1 example?','W has only 1 column, so 3 of 4 PE columns hold padded zeros (max 25%), and each tile loses 7 of 17 ticks to loading, filling and draining. 25% × 10/17 = 14.7%.'],
  ['Why is padding with zeros safe?','Zero times anything is zero, so padded spots add nothing to the answer. They only waste PE time.'],
- ['How did you check the hardware is correct?','A self-checking testbench compares every output with the expected answer, checks the tick count is exactly M + 6, and we broke the PE on purpose to make sure it reports FAIL.'],
+ ['How did you check the hardware is correct?','Self-checking testbenches compare every output with the expected answer and check the exact tick count. Then we planted six bugs on purpose, one at a time, and every one made a test FAIL, so the tests really can catch mistakes.'],
  ['What is a VCD file?','A recording of every signal in the simulation over time. A waveform viewer draws it as a timeline.'],
  ['What happens if numbers get too big?','The hardware uses 32-bit signed numbers, so they wrap round on overflow. Python integers never overflow.'],
  ['Where are systolic arrays used in real life?','Google\'s TPU chips for AI use a large weight-stationary systolic array (the first TPU used a 256×256 grid of 8-bit multipliers).'],
  ['What is double buffering and why does it help?','Each PE has a second weight register. The next tile\'s weights load into it while the current tile runs, and a swap flag travelling with the first row of the new tile tells each PE when to switch. Tiles run back to back, so the 7 ticks per tile spent loading and draining disappear: 3332 → 1967 ticks on the 784 job.'],
  ['Why must a tile last at least 7 ticks?','The next weights can only go into the shadow registers after every PE has switched to the current tile. The last PE (bottom-right) switches 6 ticks after the first, so the next load is at tick 6 and the next tile can start at tick 7.'],
- ['What is the difference between the Python and SystemVerilog versions?','Python is a quick simulation model; SystemVerilog describes the actual hardware wiring. Both give the same answers and the same tick counts.']
+ ['What is the difference between the Python and SystemVerilog versions?','Python is a quick simulation model; SystemVerilog describes the actual hardware wiring. Both give the same answers and the same tick counts (the hardware controller adds 1 tick to write the last row into C).'],
+ ['What does the controller (tiled_matmul.sv) do?','It holds A, W and C in memories and runs a state machine: IDLE, LOAD (first tile\'s weights), STREAM (one row per tick, next weights loaded 6 ticks into each tile) and DRAIN (wait for the last answers). One start pulse runs the whole multiply.'],
+ ['What is the tag pipeline for?','An answer leaves the array 7 ticks after its input went in. A label (row of C, column strip, first-tile flag) travels through 7 registers next to it, so when the answer arrives the controller knows where to put it and whether to write or add.'],
+ ['Why 1968 ticks in hardware but 1967 in Python?','The hardware needs one more tick to write the last answer row into the C memory.'],
+ ['What did Yosys tell you?','How many parts the circuit needs. One PE is 3,274 cells and its multiplier alone is 2,959 (90%). Double buffering adds 33 flip-flops per PE, only 2% more cells. The whole accelerator with 8×8 memories is 76,800 cells.'],
+ ['Why did you need sv2v?','Yosys\'s own reader does not accept ports that are arrays of numbers, like weights_in [0:15]. sv2v rewrites them as one wide bundle of wires. The behaviour is the same: both testbenches still pass on the converted code.']
 ];
 el('qa').innerHTML=qa.map(q=>`<details><summary>${q[0]}</summary><p>${q[1]}</p></details>`).join('');
 
@@ -534,7 +628,11 @@ const gloss=[
  ['Synthesis','Turning the hardware description into a real circuit of logic gates.'],
  ['FPGA','A chip that can be rewired by software to become any digital circuit, ours included.'],
  ['LUT / DSP block','The basic logic cell of an FPGA / a built-in fast multiplier on an FPGA.'],
- ['Double buffering','Keeping a second copy so the next data loads while the current data is used.']
+ ['Double buffering','Keeping a second copy so the next data loads while the current data is used.'],
+ ['Flip-flop','The smallest memory: it holds 1 bit from one tick to the next. A 32-bit register is 32 flip-flops.'],
+ ['State machine','A circuit that is always in one of a few named states (IDLE, LOAD, STREAM, DRAIN) and moves between them by rules.'],
+ ['Tag pipeline','Labels shifted along next to the data so the controller knows what each answer is when it comes out.'],
+ ['Yosys / sv2v','Free tools: Yosys synthesises the design and counts its parts; sv2v converts SystemVerilog to plain Verilog for it.']
 ];
 el('gloss').innerHTML=gloss.map(g=>`<dt>${g[0]}</dt><dd>${g[1]}</dd>`).join('');
 }
