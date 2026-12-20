@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Systolic array, live</title>
+<style>
+:root{--page:#d5dbe0;--ink:#0d0f11;--soft:#454d55;--line:#aab3ba;--card:#fff;--red:#d41f15;--chip:#101417;--cell:#1d2328;--edge:#3c454d;--blue:#1765d8;--orange:#b84a06;--blueL:#6aa8ff;--orangeL:#ff9d57}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--ink);font:17px/1.5 "Helvetica Neue",Arial,sans-serif}
+main{max-width:1320px;margin:0 auto;padding:22px 28px 30px}
+header{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:clamp(28px,3.2vw,42px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.tabs{display:flex;gap:6px}
+button,input{font:inherit}
+button{min-height:46px;padding:0 18px;border-radius:9px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);font-weight:600;cursor:pointer}
+button:hover{background:#fff}button:disabled{opacity:.45;cursor:default}
+.tabs button[aria-selected=true]{background:var(--ink);color:#fff}
+button.go{min-height:54px;background:var(--red);border-color:var(--red);color:#fff}button.go:hover{background:#b3170e}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:16px}
+form label{flex:1 1 320px;font-weight:600}
+form input{display:block;width:100%;height:54px;margin-top:4px;padding:0 14px;font-size:24px;border:1.5px solid var(--ink);border-radius:9px;background:#fff}
+#error{flex-basis:100%;margin:0;color:#a3130b;font-weight:600}#error:empty{display:none}
+.stage{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}main{padding:16px}}
+.chip{background:var(--chip);color:#eef1f3;border-radius:16px;padding:14px 16px}
+.bar{display:flex;flex-wrap:wrap;gap:4px 18px;justify-content:space-between;align-items:baseline;font-size:17px}
+.bar b{font-size:24px;font-variant-numeric:tabular-nums}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:"Helvetica Neue",Arial,sans-serif;fill:#eef1f3;font-variant-numeric:tabular-nums}
+.box{fill:var(--cell);stroke:var(--edge);stroke-width:1.5}
+.lit{fill:#f4f7f8;opacity:0;transition:opacity .18s}
+.wire{stroke:var(--edge);stroke-width:3;transition:stroke .18s}
+.east.on{stroke:var(--blueL)}.south.on{stroke:var(--orangeL)}
+svg .w{font-size:14px;fill:#a9b4bc}svg .in{font-size:27px;font-weight:700;fill:var(--blueL)}svg .sum{font-size:16px;font-weight:600;fill:var(--orangeL)}
+svg .busy .w{fill:#4a525a}svg .busy .in{fill:var(--blue)}svg .busy .sum{fill:var(--orange)}
+svg .slot{fill:none;stroke:var(--edge)}svg .slot.full{fill:#1b3a66;stroke:var(--blueL)}
+svg .qt{font-size:17px;font-weight:600}svg .cap{font-size:14px;fill:#a9b4bc}svg .out{font-size:19px;font-weight:700;fill:var(--orangeL)}
+.ctrl{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ctrl button{border-color:#66717a;color:#eef1f3}.ctrl button:hover{background:#2a3238}
+aside{display:grid;gap:16px}
+.card{background:var(--card);border-radius:14px;padding:16px 18px}
+h2{font-size:19px;margin:0 0 10px}
+.row{margin-bottom:12px}.row:last-child{margin:0}.row>span{display:block;color:var(--soft);font-size:15px}
+.letters{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
+.letters i{font:700 18px/32px Menlo,monospace;height:34px;text-align:center;border-radius:5px;background:#e8ecef}
+.letters i.none{background:transparent;border:1px dashed var(--line)}.letters.secret i:not(.none){background:var(--ink);color:#ffb27d}
+.letters.back i:not(.none){background:#dbe8fc;color:#0c438f}
+.pics{display:flex;flex-wrap:wrap;gap:12px}.pics figure{margin:0;width:72px;text-align:center}
+.pics canvas{width:72px;height:72px;image-rendering:pixelated;border-radius:6px;border:1px solid var(--line)}
+.pics figcaption{font-size:38px;font-weight:700;line-height:1.15;min-height:44px}.pics small{display:block;font-size:13px;color:#a3130b;line-height:1.2}
+.race div{height:22px;border-radius:5px;background:#e3e8eb;overflow:hidden;margin:3px 0 10px}
+.race div i{display:block;height:100%;width:0;background:var(--red)}.race .one i{background:#59636c}
+.race span{display:flex;justify-content:space-between;font-size:15px}.race b{font-variant-numeric:tabular-nums}
+.verdict{margin:0;font-size:18px;min-height:3em}.note{font-size:15px;color:var(--soft);margin:10px 0 0}
+.pad{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+#pad{width:150px;height:150px;background:#fff;border:1.5px solid var(--ink);border-radius:9px;touch-action:none;cursor:crosshair}
+.pad div{display:grid;gap:8px}[hidden]{display:none!important}
+</style></head><body><main>
+<header><h1>Our 4×4 systolic array, live</h1>
+<div class="tabs" role="tablist" aria-label="Demo"><button role="tab" id="tabText" aria-selected="true">Secret text</button><button role="tab" id="tabDigits" aria-selected="false">Read digits</button></div></header>
+<form id="form" autocomplete="off"><label><span id="label">Type a message for the array to scramble</span><input id="entry" maxlength="32" value="Hello professor!" spellcheck="false"></label>
+<button class="go" id="run">Run on the array</button>
+<p id="error" role="alert"></p></form>
+<div class="stage"><section class="chip" aria-label="The 4 by 4 array"><div class="bar"><span id="phase">Ready</span><span>Clock cycle <b id="cycle">0</b></span></div>
+<svg id="svg" viewBox="0 0 770 590" role="img" aria-label="16 processing elements. Inputs enter from the left, partial sums move down."></svg>
+<div class="ctrl"><button id="play" disabled>Pause</button><button id="step" disabled>One cycle</button><button id="end" disabled>Skip to the end</button><button id="again" disabled>Replay</button></div></section>
+<aside><section class="card"><h2>Result</h2><div id="result"></div></section>
+<section class="card race"><h2>Work finished so far</h2><span>Our array, 16 PEs <b id="pa">0%</b></span><div><i id="ba"></i></div><span>One multiplier, same clock <b id="pb">0%</b></span><div class="one"><i id="bb"></i></div>
+<p class="verdict" id="verdict" aria-live="polite"></p><p class="note" id="note"></p></section>
+<section class="card" id="padBox" hidden><h2>Or draw one digit yourself</h2><div class="pad"><canvas id="pad" width="300" height="300" aria-label="Drawing area for one digit"></canvas><div><button type="button" id="readPad">Read my drawing</button><button type="button" id="clearPad">Clear drawing</button></div></div></section></aside></div>
+</main><script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg',svg=$('svg');
+const el=(n,a,p=svg,t)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!==undefined)e.textContent=t;p.append(e);return e};
+const X=c=>232+c*132,Y=r=>44+r*124,W=106,H=94;
+// ---------- draw the hardware once ----------
+const pes=[],east=[],south=[],slots=[],outs=[];
+el('text',{x:12,y:24,class:'cap'},svg,'inputs move east');el('text',{x:758,y:24,class:'cap','text-anchor':'end'},svg,'partial sums move south');
+for(let r=0;r<4;r++){
+  slots[r]=[];for(let i=0;i<4;i++){const x=172-i*44;slots[r][i]=[el('rect',{x:x-19,y:Y(r)+H/2-17,width:38,height:34,rx:5,class:'slot'}),el('text',{x,y:Y(r)+H/2+6,'text-anchor':'middle',class:'qt'})]}
+  for(let c=0;c<4;c++){
+    const i=r*4+c;east[i]=el('line',{x1:c?X(c)-132+W:192,x2:X(c),y1:Y(r)+H/2,y2:Y(r)+H/2,class:'wire east'});
+    south[i]=el('line',{x1:X(c)+W/2,x2:X(c)+W/2,y1:Y(r)+H,y2:Y(r)+124,class:'wire south'});
+    const g=el('g',{});el('rect',{x:X(c),y:Y(r),width:W,height:H,rx:9,class:'box'},g);const lit=el('rect',{x:X(c),y:Y(r),width:W,height:H,rx:9,class:'lit'},g);
+    pes[i]={g,lit,w:el('text',{x:X(c)+9,y:Y(r)+19,class:'w'},g,'PE'),a:el('text',{x:X(c)+W/2,y:Y(r)+55,'text-anchor':'middle',class:'in'},g),s:el('text',{x:X(c)+W/2,y:Y(r)+82,'text-anchor':'middle',class:'sum'},g)};
+  }}
+for(let c=0;c<4;c++)outs[c]=el('text',{x:X(c)+W/2,y:566,'text-anchor':'middle',class:'out'});
+// ---------- state ----------
+let mode='text',job=null,flat=[],pos=0,playing=false,last=0,acc=0,strokes=[],ticket=0;
+const ch=v=>v===0?'␣':String.fromCharCode(32+v);
+const work=(run,x)=>{const p=Math.max(run.rows,7);if(x<0)return null;const j=Math.floor(x/p),m=x%p;return j<run.tiles&&m<run.rows?{j,m}:null};
+function prepare(){flat=[];let done=0;const total=job.runs.reduce((s,r)=>s+r.loop,0);
+  job.runs.forEach((run,k)=>{const kt=Math.ceil(run.inner/4);for(let t=0;t<run.cycles;t++){let busy=0;for(let r=0;r<4;r++)for(let c=0;c<4;c++){const w=work(run,t-1-r-c);if(w){busy++;if((w.j%kt)*4+r<run.inner&&Math.floor(w.j/kt)*4+c<run.cols)done++}}flat.push({k,t,busy,done})}});
+  job.total=total}
+function draw(){
+  const f=flat[Math.min(pos,flat.length-1)],run=job.runs[f.k],text=mode==='text',fin=pos>=flat.length,kt=Math.ceil(run.inner/4);
+  $('cycle').textContent=Math.min(pos+1,flat.length);
+  const tile=Math.min(run.tiles,Math.floor(Math.max(0,f.t-1)/Math.max(run.rows,7))+1);
+  $('phase').textContent=fin?'Finished':f.t===0?run.name+': loading weights':run.name+(run.tiles>1?`: tile ${tile} of ${run.tiles}`:`: ${f.busy} of 16 PEs busy`);
+  for(let r=0;r<4;r++){
+    for(let i=0;i<4;i++){const w=fin?null:work(run,f.t-r+i),k=w?(w.j%kt)*4+r:0,v=w?(run.a[w.m][k]??0):null;slots[r][i][0].setAttribute('class','slot'+(w?' full':''));slots[r][i][1].textContent=v===null?'':text?ch(v):v}
+    for(let c=0;c<4;c++){const i=r*4+c,o=(f.t*16+i)*3,w=fin?null:work(run,f.t-1-r-c),p=pes[i];
+      let level=w?1:0;if(!text&&!fin){level=0;let n=0;for(let d=0;d<28&&f.t-d>=0;d++,n++)if(work(run,f.t-d-1-r-c))level++;level/=n}
+      const on=level>.5;p.lit.style.opacity=text?level:level&&.72+.28*level;p.g.setAttribute('class',on?'busy':'');east[i].classList.toggle('on',on);south[i].classList.toggle('on',on);
+      p.w.textContent='w = '+run.frames[o+1];const show=text?!!w:!fin;p.a.textContent=show?(text?ch(run.frames[o]):run.frames[o]):'';p.s.textContent=show?run.frames[o+2]:'';
+    }}
+  for(let c=0;c<4;c++){const w=text&&!fin?work(run,f.t-4-c):null;if(w){const v=run.frames[(f.t*16+12+c)*3+2];outs[c].textContent=v+' → '+ch(((v%95)+95)%95)}else outs[c].textContent=''}
+  if(text)letters(f,fin);else if(fin)pictures(true);
+  const a=fin?1:f.done/job.total,b=Math.min(1,(fin?flat.length:pos+1)/job.total);$('pa').textContent=Math.floor(a*100)+'%';$('ba').style.width=a*100+'%';$('pb').textContent=Math.floor(b*100)+'%';$('bb').style.width=b*100+'%';
+  if(fin)finish();
+  $('play').textContent=playing?'Pause':'Play';$('play').disabled=$('step').disabled=$('end').disabled=fin;$('again').disabled=false;
+}
+function line(title,cls,str,shown){const d=document.createElement('div');d.className='row';const s=document.createElement('span');s.textContent=title;const l=document.createElement('div');l.className='letters '+cls;[...str].forEach((c,i)=>{const e=document.createElement('i');if(shown(i))e.textContent=c===' '?'␣':c;else e.className='none';l.append(e)});d.append(s,l);return d}
+function letters(f,fin){const out=k=>i=>fin||f.k>k||(f.k===k&&f.t>=4+Math.floor(i/4)+i%4);
+  $('result').replaceChildren(line('Your message','',job.text,()=>true),line('After the array: scrambled','secret',job.secret,out(0)),line('Through the array again: recovered','back',job.back,out(1)))}
+function pictures(show){const box=document.createElement('div');box.className='pics';job.images.forEach((im,n)=>{const f=document.createElement('figure'),c=document.createElement('canvas');c.width=c.height=8;const g=c.getContext('2d'),d=g.createImageData(8,8);im.forEach((v,i)=>{const s=255-v*15.9;d.data.set([s,s,s,255],i*4)});g.putImageData(d,0,0);c.setAttribute('role','img');c.setAttribute('aria-label','Handwritten digit image '+(n+1));const cap=document.createElement('figcaption');cap.textContent=show?job.read[n]:'?';f.append(c,cap);if(show&&job.wanted[n]!==null&&job.wanted[n]!==job.read[n]){const s=document.createElement('small');s.textContent='misread, it is '+job.wanted[n];f.append(s)}box.append(f)});$('result').replaceChildren(box)}
+function finish(){playing=false;const n=flat.length,ok=job.runs.every(r=>r.match)&&(mode!=='text'||job.ok);
+  $('verdict').textContent=`Our array needed ${n.toLocaleString('en')} cycles. One multiplier needs ${job.total.toLocaleString('en')}: ${(job.total/n).toFixed(1)} times more.`;
+  $('note').textContent=(ok?'Checked: every result is identical to NumPy. ':'Check failed: the result differs from NumPy. ')+(mode==='text'?'Taking each sum modulo 95 to get a letter is done outside the array.':'Adding the bias, ReLU and picking the highest score are done outside the array.')}
+function start(){pos=0;acc=0;last=0;$('verdict').textContent='';$('note').textContent='';if(mode==='digits')pictures(false);
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){pos=flat.length;playing=false}else playing=true;draw()}
+function loop(now){if(playing&&job){const dt=last?Math.min(now-last,200):0;acc+=dt;const per=mode==='text'?Math.max(260,Math.min(520,11000/flat.length)):8000/flat.length,tick=mode==='text'?per:130;if(acc>=tick){pos=Math.min(flat.length,pos+Math.max(1,Math.round(acc/per)));acc=0;draw()}}last=now;requestAnimationFrame(loop)}requestAnimationFrame(loop);
+async function send(path,body){const mine=++ticket;$('error').textContent='';$('run').disabled=$('readPad').disabled=true;
+  try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();if(mine!==ticket)return;if(!r.ok){$('error').textContent=j.error;return}job=j;prepare();start()}
+  catch(e){if(mine===ticket)$('error').textContent='The demo program is not running. Start it again with: python3 demo.py'}
+  finally{if(mine===ticket)$('run').disabled=$('readPad').disabled=false}}
+$('form').onsubmit=e=>{e.preventDefault();mode==='text'?send('/api/text',{text:$('entry').value}):send('/api/digits',{digits:$('entry').value})};
+$('play').onclick=()=>{playing=!playing;draw()};$('step').onclick=()=>{playing=false;pos=Math.min(flat.length,pos+1);draw()};$('end').onclick=()=>{pos=flat.length;playing=false;draw()};$('again').onclick=start;
+const saved={text:'Hello professor!',digits:'2026'};
+function setMode(m){if(m===mode)return;saved[mode]=$('entry').value;mode=m;ticket++;job=null;playing=false;const t=m==='text';$('tabText').setAttribute('aria-selected',t);$('tabDigits').setAttribute('aria-selected',!t);$('entry').maxLength=t?32:8;$('entry').inputMode=t?'text':'numeric';$('entry').value=saved[m];$('label').textContent=t?'Type a message for the array to scramble':'Type a number: the array reads it from handwritten pictures';$('padBox').hidden=t;$('error').textContent='';$('run').disabled=$('readPad').disabled=false;idle()}
+function idle(){pes.forEach(p=>{p.lit.style.opacity=0;p.g.setAttribute('class','');p.w.textContent='PE';p.a.textContent=p.s.textContent=''});[...east,...south].forEach(w=>w.classList.remove('on'));slots.flat().forEach(([r,t])=>{r.setAttribute('class','slot');t.textContent=''});outs.forEach(o=>o.textContent='');$('cycle').textContent=0;$('phase').textContent='Ready';['verdict','note'].forEach(i=>$(i).textContent='');['pa','pb'].forEach(i=>$(i).textContent='0%');['ba','bb'].forEach(i=>$(i).style.width=0);['play','step','end','again'].forEach(i=>$(i).disabled=true);$('result').textContent='Press “Run on the array” to start.'}
+$('tabText').onclick=()=>setMode('text');$('tabDigits').onclick=()=>setMode('digits');idle();
+// ---------- drawing pad: redraw the strokes at 32x32, then count ink in 4x4 blocks like the dataset ----------
+const pad=$('pad'),pg=pad.getContext('2d');
+function ink(g,ss,w){g.lineWidth=w;g.lineCap=g.lineJoin='round';g.strokeStyle='#000';for(const s of ss){g.beginPath();g.moveTo(...s[0]);(s.length>1?s.slice(1):[[s[0][0]+.1,s[0][1]]]).forEach(p=>g.lineTo(...p));g.stroke()}}
+function repaint(){pg.clearRect(0,0,300,300);ink(pg,strokes,22)}
+const at=e=>{const b=pad.getBoundingClientRect();return[(e.clientX-b.left)*300/b.width,(e.clientY-b.top)*300/b.height]};let drawing=false;
+pad.onpointerdown=e=>{drawing=true;pad.setPointerCapture(e.pointerId);strokes.push([at(e)]);repaint()};pad.onpointermove=e=>{if(drawing){strokes.at(-1).push(at(e));repaint()}};pad.onpointerup=pad.onpointercancel=()=>drawing=false;
+$('clearPad').onclick=()=>{strokes=[];repaint()};
+function toPixels(ss){const pts=ss.flat(),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),k=Math.min(27/Math.max(y1-y0,1),23/Math.max(x1-x0,1)),small=ss.map(s=>s.map(([x,y])=>[16+(x-(x0+x1)/2)*k,16+(y-(y0+y1)/2)*k]));
+  const c=document.createElement('canvas');c.width=c.height=32;const g=c.getContext('2d',{willReadFrequently:true});ink(g,small,5);const d=g.getImageData(0,0,32,32).data,o=Array(64).fill(0);for(let y=0;y<32;y++)for(let x=0;x<32;x++)if(d[(y*32+x)*4+3]>127)o[(y>>2)*8+(x>>2)]++;return o}
+$('readPad').onclick=()=>{if(!strokes.length){$('error').textContent='Draw a digit first.';return}send('/api/digits',{pixels:[toPixels(strokes)]})};
+</script></body></html>

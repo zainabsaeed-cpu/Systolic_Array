@@ -19,6 +19,7 @@ A systolic array is a grid of processing elements that repeatedly pass data and 
 - [digits/train_digits.py](digits/train_digits.py): trains the small digit network (64-32-10, scikit-learn digits) and saves it as whole numbers in `digits/digits_model.npz`.
 - [digit_classifier.py](digit_classifier.py): runs the 360 test images through a sequential loop and through the array model, compares every score, and reports accuracy and cycles.
 - [digit_classifier_tb.sv](digit_classifier_tb.sv): runs both layers of the same network on `tiled_matmul`. Bias, ReLU and picking the largest score are done in the testbench, not in the hardware.
+- [demo.py](demo.py) and [demo/index.html](demo/index.html): live demo page. Type a message (the array scrambles it and recovers it) or a number (the array reads handwritten pictures of it). All multiplications run on `ControlUnit` and `SystolicArray`; the page draws the recorded PE values.
 - [synth/run_yosys.sh](synth/run_yosys.sh): task C. Converts the RTL with sv2v, synthesises it with Yosys and writes the circuit-size table [synth/size_table.md](synth/size_table.md) (via [synth/size_table.py](synth/size_table.py)). [synth/EXPLAINED.md](synth/EXPLAINED.md) explains the numbers.
 - [docs/figures/](docs/figures/): task D. Labelled Surfer waveform figures of the array testbench and how to recreate them.
 - [docs/project_explainer.html](docs/project_explainer.html): beginner's explainer page with an animation of the array.
@@ -55,6 +56,12 @@ Run every Python and SystemVerilog check with one command:
 
 ```bash
 ./run_all.sh
+```
+
+Open the live demo in your browser (Ctrl-C stops it):
+
+```bash
+python3 demo.py
 ```
 
 Individual commands:
