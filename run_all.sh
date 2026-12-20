@@ -16,6 +16,8 @@ python_ok=FAIL
 large_ok=FAIL
 sv_ok=FAIL
 ctrl_ok=FAIL
+digit_py_ok=FAIL
+digit_sv_ok=FAIL
 
 echo "=== Python unit tests ==="
 if python3 test_systolic_array.py; then
@@ -60,14 +62,40 @@ if command -v iverilog >/dev/null 2>&1 && command -v vvp >/dev/null 2>&1; then
 fi
 
 echo
+echo "=== Digit classifier on the Python array model ==="
+digit_output="$(python3 digit_classifier.py 2>&1)"
+digit_status=$?
+printf "%s\n" "$digit_output"
+if [ "$digit_status" -eq 0 ] && printf "%s" "$digit_output" | grep -q "Digit classifier check: PASS"; then
+    digit_py_ok=PASS
+fi
+
+echo
+echo "=== Digit classifier on the SystemVerilog design ==="
+if [ "$digit_py_ok" = PASS ] && command -v iverilog >/dev/null 2>&1 && command -v vvp >/dev/null 2>&1; then
+    digit_sv_output=""
+    if iverilog -g2012 -s digit_classifier_tb -o digit_classifier_tb.out pe.sv systolic_array.sv tiled_matmul.sv digit_classifier_tb.sv &&
+       digit_sv_output="$(vvp digit_classifier_tb.out 2>&1)"; then
+        printf "%s\n" "$digit_sv_output"
+        if printf "%s" "$digit_sv_output" | grep -q "SystemVerilog digit classifier check: PASS"; then
+            digit_sv_ok=PASS
+        fi
+    fi
+fi
+
+echo
 echo "=== Summary ==="
 echo "Python unit tests: $python_ok"
 echo "Python tiled NumPy tests: $large_ok"
 echo "SystemVerilog pipelined self-check: $sv_ok"
 echo "SystemVerilog tiling controller check: $ctrl_ok"
+echo "Python digit classifier: $digit_py_ok"
+echo "SystemVerilog digit classifier: $digit_sv_ok"
 printf "%s\n" "$large_output" | grep "^Summary"
+printf "%s\n" "$digit_output" | grep -E "^(Digits total|Accuracy)"
 
-if [ "$python_ok" = PASS ] && [ "$large_ok" = PASS ] && [ "$sv_ok" = PASS ] && [ "$ctrl_ok" = PASS ]; then
+if [ "$python_ok" = PASS ] && [ "$large_ok" = PASS ] && [ "$sv_ok" = PASS ] && [ "$ctrl_ok" = PASS ] &&
+   [ "$digit_py_ok" = PASS ] && [ "$digit_sv_ok" = PASS ]; then
     exit 0
 fi
 exit 1
