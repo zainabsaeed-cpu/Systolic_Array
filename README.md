@@ -21,6 +21,7 @@ A systolic array is a grid of processing elements that repeatedly pass data and 
 - [digit_classifier_tb.sv](digit_classifier_tb.sv): runs both layers of the same network on `tiled_matmul`. Bias, ReLU and picking the largest score are done in the testbench, not in the hardware.
 - [demo.py](demo.py) and [demo/index.html](demo/index.html): live demo page. Type a message (the array scrambles it and recovers it) or a number (the array reads handwritten pictures of it). All multiplications run on `ControlUnit` and `SystolicArray`; the page draws the recorded PE values.
 - [synth/run_yosys.sh](synth/run_yosys.sh): task C. Converts the RTL with sv2v, synthesises it with Yosys and writes the circuit-size table [synth/size_table.md](synth/size_table.md) (via [synth/size_table.py](synth/size_table.py)). [synth/EXPLAINED.md](synth/EXPLAINED.md) explains the numbers.
+- [waveforms.py](waveforms.py): opens the array testbench waveforms in the browser with the signals already added. Needs the Surfer extension for VS Code.
 - [docs/figures/](docs/figures/): task D. Labelled Surfer waveform figures of the array testbench and how to recreate them.
 - [docs/project_explainer.html](docs/project_explainer.html): beginner's explainer page with an animation of the array.
 
@@ -89,7 +90,9 @@ Measure circuit size (about 80 seconds):
 
 ## How to view waveforms
 
-Open `systolic_array.vcd` in VS Code with the **Surfer** extension. The labelled figures are in [docs/figures/](docs/figures/):
+Quickest way, after a run of `./run_all.sh`: `python3 waveforms.py` shows Test 1 and `python3 waveforms.py 2` shows Test 2.
+
+Or open `systolic_array.vcd` in VS Code with the **Surfer** extension. The labelled figures are in [docs/figures/](docs/figures/):
 
 - [fig1_test1_first_result.png](docs/figures/fig1_test1_first_result.png): Test 1, the 7-cycle latency and the first result row 12 8 7 13.
 - [fig2_test2_fill_stream_drain.png](docs/figures/fig2_test2_fill_stream_drain.png): Test 2 (12 rows), fill, stream and drain.
